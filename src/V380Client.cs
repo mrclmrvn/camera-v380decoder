@@ -590,13 +590,18 @@ namespace V380Decoder.src
             byte[] bestPayload = null;
             int bestOffset = -1;
             bool bestWasDecrypted = false;
+            var candidateScores = new List<string>();
 
             foreach (var attempt in EnumerateVideoCandidates(full, needDecrypt))
             {
                 if (!TryNormalizeVideoPayload(attempt.Payload, out var candidate))
+                {
+                    candidateScores.Add($"{attempt.Offset}:{(attempt.WasDecrypted ? "dec" : "raw")}=invalid");
                     continue;
+                }
 
                 int score = ScoreVideoPayload(candidate);
+                candidateScores.Add($"{attempt.Offset}:{(attempt.WasDecrypted ? "dec" : "raw")}={score}");
                 if (score > bestScore)
                 {
                     bestScore = score;
@@ -609,7 +614,7 @@ namespace V380Decoder.src
             if (bestPayload != null)
             {
                 normalizedPayload = bestPayload;
-                LogUtils.debug($"[VIDEO] selected payload rawType=0x{rawType:X2} offset={bestOffset} decrypted={bestWasDecrypted} score={bestScore} bytes={bestPayload.Length}");
+                LogUtils.debug($"[VIDEO] selected payload rawType=0x{rawType:X2} offset={bestOffset} decrypted={bestWasDecrypted} score={bestScore} bytes={bestPayload.Length} candidates=[{string.Join(",", candidateScores)}]");
                 return true;
             }
 
