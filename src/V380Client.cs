@@ -588,10 +588,12 @@ namespace V380Decoder.src
 
             int bestScore = int.MinValue;
             byte[] bestPayload = null;
+            int bestOffset = -1;
+            bool bestWasDecrypted = false;
 
-            foreach (var payload in EnumerateVideoCandidates(full, needDecrypt))
+            foreach (var attempt in EnumerateVideoCandidates(full, needDecrypt))
             {
-                if (!TryNormalizeVideoPayload(payload, out var candidate))
+                if (!TryNormalizeVideoPayload(attempt.Payload, out var candidate))
                     continue;
 
                 int score = ScoreVideoPayload(candidate);
@@ -599,12 +601,15 @@ namespace V380Decoder.src
                 {
                     bestScore = score;
                     bestPayload = candidate;
+                    bestOffset = attempt.Offset;
+                    bestWasDecrypted = attempt.WasDecrypted;
                 }
             }
 
             if (bestPayload != null)
             {
                 normalizedPayload = bestPayload;
+                LogUtils.debug($"[VIDEO] selected payload rawType=0x{rawType:X2} offset={bestOffset} decrypted={bestWasDecrypted} score={bestScore} bytes={bestPayload.Length}");
                 return true;
             }
 
@@ -614,7 +619,7 @@ namespace V380Decoder.src
 
         private static bool IsH265FrameType(byte rawType) => rawType is 0x28 or 0x29;
 
-        private IEnumerable<byte[]> EnumerateVideoCandidates(byte[] full, bool needDecrypt)
+        private IEnumerable<(byte[] Payload, int Offset, bool WasDecrypted)> EnumerateVideoCandidates(byte[] full, bool needDecrypt)
         {
             foreach (int offset in new[] { 0, 4, 8, 12, 16, 20 })
             {
@@ -630,10 +635,10 @@ namespace V380Decoder.src
                         DecryptMediaPre2k(decrypted, decrypted.Length, 1);
                     else
                         DecryptVideoFrame(decrypted, decrypted.Length);
-                    yield return decrypted;
+                    yield return (decrypted, offset, true);
                 }
 
-                yield return direct;
+                yield return (direct, offset, false);
             }
         }
 
