@@ -602,7 +602,8 @@ namespace V380Decoder.src
 
                 int score = ScoreVideoPayload(candidate);
                 candidateScores.Add($"{attempt.Offset}:{(attempt.WasDecrypted ? "dec" : "raw")}={score}");
-                if (score > bestScore)
+                // Prefer the payload after the 16-byte frame envelope when candidate scores tie.
+                if (score > bestScore || (score == bestScore && attempt.Offset == 16 && bestOffset != 16))
                 {
                     bestScore = score;
                     bestPayload = candidate;
