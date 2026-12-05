@@ -367,18 +367,31 @@ namespace V380Decoder.src
                         continue;
                     }
 
-                    if (curFrame == 0 || !assemblingFrame || totalFrame != frameTotal || curFrame != nextFragment)
+                    if (!assemblingFrame)
                     {
-                        if (assemblingFrame && curFrame != 0)
-                        {
-                            LogUtils.debug($"[FRAME] resync from type=0x{frameStartType:X2} expected={nextFragment} got={curFrame} total={totalFrame}");
-                        }
+                        if (curFrame != 0) continue;
+
+                        frameTotal = totalFrame;
+                        nextFragment = 0;
+                        frameStartType = type;
+                        assemblingFrame = true;
+                    }
+                    else if (curFrame == 0)
+                    {
+                        if (nextFragment != frameTotal)
+                            LogUtils.debug($"[FRAME] dropping incomplete frame type=0x{frameStartType:X2} received={nextFragment}/{frameTotal}");
 
                         frameFrags.Clear();
                         frameTotal = totalFrame;
                         nextFragment = 0;
                         frameStartType = type;
-                        assemblingFrame = true;
+                    }
+                    else if (totalFrame != frameTotal || curFrame != nextFragment || type != frameStartType)
+                    {
+                        LogUtils.debug($"[FRAME] dropping incomplete frame type=0x{frameStartType:X2} expected={nextFragment}/{frameTotal} got type=0x{type:X2} fragment={curFrame}/{totalFrame}");
+                        frameFrags.Clear();
+                        assemblingFrame = false;
+                        continue;
                     }
 
                     for (int i = 0; i < payLen; i++) frameFrags.Add(payloadBuf[i]);
