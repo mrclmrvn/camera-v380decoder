@@ -140,7 +140,7 @@ namespace V380Decoder.src
                     return 0;
                 }
                 uint loginResult = ReadUInt32LE(resp, 4);
-                if (loginResult != 1001)
+                if (loginResult != 1001 && loginResult != 1002)
                 {
                     if (loginResult == 1011)
                         Console.Error.WriteLine($"[AUTH] invalid username. exiting...");
@@ -249,7 +249,8 @@ namespace V380Decoder.src
 
             var resp401 = ReceiveData(streamStream, 412);
 
-            if (resp401 == null || resp401.Length < 8)
+            int statusOffset = source == SourceStream.Cloud ? 8 : 4;
+            if (resp401 == null || resp401.Length < statusOffset + 4)
             {
                 Console.Error.WriteLine("[STREAM] login failed receive response");
                 return false;
@@ -261,10 +262,10 @@ namespace V380Decoder.src
                 return false;
             }
 
-            int result = (int)ReadUInt32LE(resp401, 4);
+            int result = (int)ReadUInt32LE(resp401, statusOffset);
             if (result == -11 || result == -12)
             {
-                Console.Error.WriteLine($"[STREAM] login failed result={result}");
+                Console.Error.WriteLine($"[STREAM] camera rejected stream result={result} (status offset {statusOffset})");
                 return false;
             }
 
@@ -488,7 +489,7 @@ namespace V380Decoder.src
                 return true;
             }
 
-            if (!TryExtractVideoPayload(full, needDecrypt, out var normalizedPayload))
+            if (!TryExtractVideoPayload(rawType, full, needDecrypt, out var normalizedPayload))
             {
                 LogUtils.debug($"[FRAME] unclassified type=0x{rawType:X2} len={full.Length} head={BitConverter.ToString(full, 0, Math.Min(16, full.Length))}");
                 return false;
@@ -508,7 +509,7 @@ namespace V380Decoder.src
                 FrameType = outerFrameType,
                 FrameRate = outerFrameRate,
                 Timestamp = outerTimestamp,
-                Codec = DetectVideoCodec(normalizedPayload),
+                Codec = IsH265FrameType(rawType) ? VideoCodec.H265 : DetectVideoCodec(normalizedPayload),
                 Payload = normalizedPayload
             };
 
@@ -550,8 +551,28 @@ namespace V380Decoder.src
             return payload;
         }
 
-        private bool TryExtractVideoPayload(byte[] full, bool needDecrypt, out byte[] normalizedPayload)
+        private bool TryExtractVideoPayload(byte rawType, byte[] full, bool needDecrypt, out byte[] normalizedPayload)
         {
+            // Newer 3-lens H.265 firmware uses raw types 0x28/0x29 and a
+            // 16-byte frame envelope. Treating its first NAL byte (often
+            // 0x28) as H.264 makes the generic offset scorer choose the
+            // wrong codec/layout.
+            if (full.Length > 16 && IsH265FrameType(rawType))
+            {
+                var payload = new byte[full.Length - 16];
+                Array.Copy(full, 16, payload, 0, payload.Length);
+                if (needDecrypt && payload.Length >= 16)
+                {
+                    if (communicationVersion == 21)
+                        DecryptMediaPre2k(payload, payload.Length, 1);
+                    else
+                        DecryptVideoFrame(payload, payload.Length);
+                }
+
+                if (TryNormalizeVideoPayload(payload, out normalizedPayload))
+                    return true;
+            }
+
             int bestScore = int.MinValue;
             byte[] bestPayload = null;
 
@@ -577,6 +598,8 @@ namespace V380Decoder.src
             normalizedPayload = Array.Empty<byte>();
             return false;
         }
+
+        private static bool IsH265FrameType(byte rawType) => rawType is 0x28 or 0x29;
 
         private IEnumerable<byte[]> EnumerateVideoCandidates(byte[] full, bool needDecrypt)
         {
