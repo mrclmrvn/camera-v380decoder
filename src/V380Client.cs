@@ -589,33 +589,25 @@ namespace V380Decoder.src
             int bestScore = int.MinValue;
             byte[] bestPayload = null;
             int bestOffset = -1;
-            bool bestWasDecrypted = false;
-            var candidateScores = new List<string>();
 
             foreach (var attempt in EnumerateVideoCandidates(full, needDecrypt))
             {
                 if (!TryNormalizeVideoPayload(attempt.Payload, out var candidate))
-                {
-                    candidateScores.Add($"{attempt.Offset}:{(attempt.WasDecrypted ? "dec" : "raw")}=invalid");
                     continue;
-                }
 
                 int score = ScoreVideoPayload(candidate);
-                candidateScores.Add($"{attempt.Offset}:{(attempt.WasDecrypted ? "dec" : "raw")}={score}");
                 // Prefer the payload after the 16-byte frame envelope when candidate scores tie.
                 if (score > bestScore || (score == bestScore && attempt.Offset == 16 && bestOffset != 16))
                 {
                     bestScore = score;
                     bestPayload = candidate;
                     bestOffset = attempt.Offset;
-                    bestWasDecrypted = attempt.WasDecrypted;
                 }
             }
 
             if (bestPayload != null)
             {
                 normalizedPayload = bestPayload;
-                LogUtils.debug($"[VIDEO] selected payload rawType=0x{rawType:X2} offset={bestOffset} decrypted={bestWasDecrypted} score={bestScore} bytes={bestPayload.Length} candidates=[{string.Join(",", candidateScores)}]");
                 return true;
             }
 
@@ -625,7 +617,7 @@ namespace V380Decoder.src
 
         private static bool IsH265FrameType(byte rawType) => rawType is 0x28 or 0x29;
 
-        private IEnumerable<(byte[] Payload, int Offset, bool WasDecrypted)> EnumerateVideoCandidates(byte[] full, bool needDecrypt)
+        private IEnumerable<(byte[] Payload, int Offset)> EnumerateVideoCandidates(byte[] full, bool needDecrypt)
         {
             foreach (int offset in new[] { 0, 4, 8, 12, 16, 20 })
             {
@@ -641,10 +633,10 @@ namespace V380Decoder.src
                         DecryptMediaPre2k(decrypted, decrypted.Length, 1);
                     else
                         DecryptVideoFrame(decrypted, decrypted.Length);
-                    yield return (decrypted, offset, true);
+                    yield return (decrypted, offset);
                 }
 
-                yield return (direct, offset, false);
+                yield return (direct, offset);
             }
         }
 
